@@ -1,0 +1,96 @@
+# ============================================================================
+# VENTEK Team 1 - Supervisor configuration (baseline v0.1)
+# Every key is required; unknown keys are rejected. Values marked ASSUMPTION
+# are engineering guesses that have NOT been confirmed by the project lead.
+# Paths are relative to the ventek_autonomous_welding/ package folder.
+# ============================================================================
+
+# Minimum scene confidence for a candidate joint to be eligible.
+# ASSUMPTION: 0.60 (the pre-existing guard in supervisor.py used the same value).
+min_joint_confidence: 0.60
+
+# Max age (seconds) of a control-critical input (cell_state, correction,
+# process_feedback, scene, trajectory at arrival) relative to the injected clock.
+# ASSUMPTION: 0.5 s. CONFLICT: safety_limits.yaml command_timeout_s is 5.0 and
+# Team 3 code (MultimodalAnalytics) uses a 5.0 s stale limit. Not silently resolved.
+stale_after_s: 0.5
+
+# How far into the future (seconds) a payload timestamp may be before it is rejected.
+# ASSUMPTION: 0.2 s (clock skew allowance between teams).
+future_timestamp_tolerance_s: 0.2
+
+# Number of scan RETRIES after a bad scene. With 2: bad scene #1 -> retry,
+# bad scene #2 -> retry, bad scene #3 -> request_human + PAUSED.
+# ASSUMPTION: 2.
+scan_retries: 2
+
+# Deviation norm (metres) above which Team 1 itself triggers REPLANNING, even if
+# Team 4 did not ask (backstop). ASSUMPTION: 0.002 m.
+# CONFLICT: Team 4's own limit is 1.0 mm (max_correction_m = 0.0010) and stays
+# authoritative for Team 4's REQUEST_REPLAN / within_limits decision.
+d_replan_m: 0.002
+
+# Timeout (seconds) placed on execute_weld / rotate_fixture decisions.
+# ASSUMPTION: 60.0 s (the pre-existing default). CONFLICT: safety_limits.yaml
+# communication.command_timeout_s is 5.0.
+command_timeout_default_s: 60.0
+
+# Consecutive command timeouts before FAULT. 1st timeout -> PAUSED, 2nd -> FAULT.
+# ASSUMPTION: 2.
+timeouts_before_fault: 2
+
+# Two joints are "adjacent" if any endpoint of one is within this distance (m)
+# of any endpoint of the last welded joint. ASSUMPTION: 0.010 m.
+adjacent_endpoint_tolerance_m: 0.010
+
+# E3 gate: require weld intent (scene flag or operator confirmation) before
+# execute_weld. Keep true. ASSUMPTION: true.
+require_weld_intent_confirmed: true
+
+# Allow the rotate_fixture action. The frozen trajectory contract carries no
+# fixture angle, so this stays false until that contract exists. ASSUMPTION: false.
+fixture_rotation_enabled: false
+
+# Trajectory validation checks that may be NOT_AVAILABLE and still count as
+# acceptable. ASSUMPTION: singularity and torque, because the current planner
+# never supplies them. Any FAIL or NOT_RUN always blocks.
+allow_not_available_checks:
+  - singularity
+  - torque
+
+# Team 3 anomaly with status ANOMALY and supervisory_team1.alert true during
+# EXECUTING pauses with requires_human. ASSUMPTION: true.
+anomaly_pause_enabled: true
+
+# Pause when Team 3 data_quality is DEGRADED/STALE/INVALID. Default false: stale
+# or invalid advisory data is ignored and logged, never gated on. ASSUMPTION: false.
+pause_on_process_data_degraded: false
+
+# --- Additional keys not in the original brief (all ASSUMPTION) ---
+
+# Max seconds to wait for Team 5 (scan) or Team 6 (plan) to answer a request
+# before PAUSED + request_human. Prevents waiting forever. ASSUMPTION: 30.0 s.
+request_timeout_s: 30.0
+
+# Max automatic replans of the same joint before PAUSED + request_human.
+# Prevents an endless replan loop. ASSUMPTION: 2.
+replans_before_block: 2
+
+# trajectory.json carries no revision. Team 4 corrections carry
+# trajectory_revision; Team 1 assumes a newly accepted trajectory is revision 1
+# (as in the examples and mock pipeline). ASSUMPTION: 1.
+initial_trajectory_revision: 1
+
+# Fixture angle difference (rad) above which the rotate path considers the
+# fixture "not at the required angle". Only used behind fixture_rotation_enabled.
+# ASSUMPTION: 0.01 rad.
+fixture_angle_tolerance_rad: 0.01
+
+# Persistence paths are relative to the package folder.
+# state_file keeps the decision counter, decision seq and the pending command so
+# IDs are never reused after a restart. ASSUMPTION: location under data/logs/.
+state_file: data/logs/team1_state.json
+
+# log_file is the append-only JSON Lines audit log (every decision and every
+# rejected input). ASSUMPTION: location under data/logs/.
+log_file: data/logs/team1_decisions.jsonl
