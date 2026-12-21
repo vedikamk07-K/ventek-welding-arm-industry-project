@@ -162,3 +162,105 @@ That figure says nothing about whether the node works. This is the only file all
 ## 12. Upgrade gate
 RL or advanced search only when deterministic rules show a measured sequencing limit in held-out trials. LLMs and
 unconstrained RL must never issue motion commands.
+
+
+## 13. Round 2 — Verification results
+
+**Run:** 21 December 2026 · Ubuntu · Python 3.11.18 · pytest 9.2.0 · pytest-cov 7.1.0 · coverage.py 7.18.0.  
+**Scope:** Team 1 software and six-team mock integration; no ROS 2 or physical welding validation.
+
+### 13.1 Test and integration results
+
+| Test suite | Collected | Passed | Expected failures | Runtime |
+|---|---:|---:|---:|---:|
+| Team 1 | 361 | 357 | 4 | 15.39 s |
+| Team 1 + integration | 388 | 384 | 4 | 15.84 s |
+| All teams + integration | 407 | 403 | 4 | 15.45 s |
+
+**Zero unexpected failures; 87 additional test cases versus the previous 320-test version.** The four strict `xfail` cases are not passes: two E1 pause-before-replan cases, one A2a missing-trajectory-cache `KeyError`, and one A8b malformed-log recovery `AttributeError`. See `team1_open_questions.md`.
+
+The mock pipeline completed all 12 events, generated six supervisory decisions, and returned exit code **0**:
+
+```text
+SCANNING → PLANNING → VALIDATING → READY → EXECUTING → COMPLETE
+BASELINE SLICE COMPLETED SUCCESSFULLY: Supervisor state is COMPLETE
+```
+
+Simulated operator confirmation: `candidate_001`; executed trajectory: `traj_001`; matching completed command: `cmd_0005`.
+
+### 13.2 Property testing and performance
+
+| Metric | Observed result |
+|---|---|
+| Seeded fault injection | 1,000 cycles; 0 observed invariant violations |
+| Supervisory decisions | 20 execute_weld; 0 rotate_fixture; 309 FAULT; 295 PAUSED |
+| States and transitions exercised | 9/9 states; 44/44 rows (100%) |
+| Loop-stall property | 300/300 cases; 170 executed within limit, 130 paused when stale |
+| Fault-injection stalls | 32 stalls; 13 READY decisions with stale held cell state; 12 fresh stalled executions |
+| Deterministic replay | 500/500 byte-identical |
+| JSON Schema compliance | 600/600 valid; FormatChecker enabled |
+
+**Decision latency — 1,000 `step()` calls, EXECUTING with three joints:**
+
+| P50 | P95 | P99 | Mean | Maximum |
+|---:|---:|---:|---:|---:|
+| 0.533 ms | **0.586 ms** | 0.617 ms | 0.538 ms | 0.674 ms |
+
+P95 is below the assumed 50 ms target (ASSUMPTION); excludes ROS transport, sensor acquisition and robot motion. FAULT and PAUSED counts include hold decisions, not test failures or unique incidents. Large-deviation tests confirm T23 → T32 (direct replanning); the pause-first policy remains unimplemented.
+
+### 13.3 Joint sequencing evaluation
+
+100 seeded mock parts, 535 joints (3–8 per part); adjacency tolerance 10 mm (ASSUMPTION).
+
+| Ordering | Adjacent weld pairs ↓ | Mean estimated flow time ↓ |
+|---|---:|---:|
+| Original list | 154 | 303.1 s |
+| Team 1 greedy chooser | **68** | **251.1 s** |
+| Exhaustive minimum adjacency, then flow time | 39 | 251.6 s |
+| Exhaustive minimum flow time, ignoring adjacency | — | 245.5 s |
+
+**55.84% fewer adjacent pairs** and **17.16% lower mean estimated flow time** versus list order (using displayed rounded means). The chooser achieves optimal adjacency in 74/100 parts; 59 better, 38 equal, 3 worse than list order (seeds 65, 83, 95). Flow time is the sum of joint completion times; total estimated weld duration is unchanged. Physical heat/distortion reduction is not verified.
+
+### 13.4 HTML coverage dashboard
+
+Source: `ventek_team1_round2_coverage.zip` → `ventek_team1_round2_coverage/index.html`, generated 21 December 2026, 14:42 IST. All file-index data columns are reproduced below; filenames are relative to `src/team1_autonomy/`. Percentages retain the HTML display precision.
+
+| File | Statement coverage | Statements | Missing | Excluded | Branch coverage | Branches | Partial | Combined coverage |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `__init__.py` | 100% | 3 | 0 | 0 | 100% | 0 | 0 | 100% |
+| `command_tracker.py` | 100% | 179 | 0 | 0 | 100% | 48 | 0 | 100% |
+| `config.py` | 100% | 110 | 0 | 0 | 98% | 44 | 1 | 99% |
+| `constants.py` | 100% | 113 | 0 | 0 | 100% | 0 | 0 | 100% |
+| `decision_log.py` | 100% | 31 | 0 | 0 | 100% | 8 | 0 | 100% |
+| `node.py` | 100% | 6 | 0 | 70 | 100% | 0 | 0 | 100% |
+| `sequencer.py` | 100% | 153 | 0 | 0 | 100% | 58 | 0 | 100% |
+| `states.py` | 100% | 11 | 0 | 0 | 100% | 0 | 0 | 100% |
+| `supervisor.py` | 99% | 778 | 2 | 0 | 99% | 320 | 4 | 99% |
+| `transitions.py` | 100% | 41 | 0 | 0 | 100% | 8 | 0 | 100% |
+| `validation.py` | 100% | 126 | 0 | 0 | 100% | 52 | 0 | 100% |
+| **Total** | **99%** | **1551** | **2** | **70** | **99%** | **538** | **5** | **99%** |
+
+| Exact coverage metric | Covered / total | Coverage |
+|---|---:|---:|
+| Independent statements | 1,547 / 1,551 | 99.74% |
+| Integrated statements | 1,549 / 1,551 | **99.87%** |
+| Integrated branch outcomes | 533 / 538 | **99.07%** |
+| Integrated combined coverage | 2,082 / 2,089 | **99.66%** |
+
+**Remaining gaps:** `supervisor.py` statements 711, 933; additional arcs 337→327, 909→911; `config.py` arc 124→92. Two statements and five branch outcomes remain uncovered (including branches to missing statements). See Section 11 for the defence-in-depth classification. The HTML excludes 70 ROS-dependent statements in `node.py`; 100% of its six counted statements is not ROS 2 validation. Files with zero measured branches display 100% by convention.
+
+### 13.5 Reproduce results
+
+From `ventek_autonomous_welding/` with the Python 3.11 environment activated:
+
+```bash
+python -m pytest tests/team1/ -q -s
+python -m pytest tests/ integration/tests/ -q -ra
+python scripts/run_integration_pipeline.py
+python scripts/compare_chooser_to_exhaustive.py
+python -m pytest tests/team1/ integration/tests/ --cov=src/team1_autonomy --cov-branch --cov-report=term-missing
+python -m coverage html -d "$HOME/Downloads/ventek_team1_round2_coverage"
+xdg-open "$HOME/Downloads/ventek_team1_round2_coverage/index.html"
+```
+
+**Open verification items:** four expected failures; partial-weld and human-dismissal policies; scene/trajectory age at decision time; Python 3.10, ROS 2, hardware and independent safety review. High coverage and zero observed invariant violations are not industrial safety certification.
